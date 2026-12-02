@@ -12,9 +12,9 @@
 //
 // push() reports failure as ptr == (byte *)-1 (chunk::invalid()), not as nullptr.
 
+#include <micron/io/console.hpp>
 #include "../../src/arena.hpp"
 #include "../../src/book.hpp"
-#include <micron/io/console.hpp>
 #include <micron/std.hpp>
 
 #include "../snowball/snowball.hpp"
@@ -26,7 +26,9 @@ using sb::test_case;
 // deterministic xorshift32; the seed is a fixed literal, never time-based
 struct xorshift32 {
   u32 s;
+
   constexpr xorshift32(u32 seed) noexcept : s(seed ? seed : 0xDEADBEEFu) { }
+
   u32
   next() noexcept
   {

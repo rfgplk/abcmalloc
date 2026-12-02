@@ -21,13 +21,8 @@
 
 #pragma once
 
-// Hosted builds default to the thread-safe allocator.  Single-threaded
-// benchmarks may opt into the lock-free compile-time profile explicitly.
-#if defined(MICRON_ABC_SINGLE_THREADED)
-#undef MICRON_ABC_MT
-#else
+// temporary workaround
 #define MICRON_ABC_MT 1
-#endif
 
 #include <micron/bits/__profile.hpp>
 #include <micron/memory/allocation/kmemory.hpp>
@@ -92,10 +87,7 @@ constexpr static const bool __default_lazy_construct = true;        // should bu
 constexpr static const bool __default_single_instance = true;       // enable an allocator per thread (DEPRECATED for now)
 constexpr static const bool __default_global_instance = false;      // enable a single global allocator (DEPRECATED for now)
 // freestanding builds have no threading runtime, unless one is asked for
-#if defined(MICRON_ABC_SINGLE_THREADED)
-constexpr static const bool __default_multithread_safe = false;
-#define __micron_abc_mt_resolved 0
-#elif defined(__micron_freestanding) && !defined(MICRON_ABC_MT)
+#if defined(__micron_freestanding) && !defined(MICRON_ABC_MT)
 constexpr static const bool __default_multithread_safe = false;
 #define __micron_abc_mt_resolved 1
 #else
@@ -259,9 +251,10 @@ constexpr static const byte __default_poison_byte = 0x7B;
 #ifndef MICRON_ABC_REDZONE
 #define MICRON_ABC_REDZONE false
 #endif
-constexpr static const bool __default_redzone = MICRON_ABC_REDZONE;      // insert canary bytes before/after user region on TLSF allocs
-                                                                         // NOTE: uses 2 * __default_redzone_size bytes per alloc
-                                                                         // (verified in __vmap_remove*, which the remote-free drain also goes through)
+constexpr static const bool __default_redzone
+    = MICRON_ABC_REDZONE;      // insert canary bytes before/after user region on TLSF allocs
+                               // NOTE: uses 2 * __default_redzone_size bytes per alloc
+                               // (verified in __vmap_remove*, which the remote-free drain also goes through)
 
 constexpr static const byte __default_redzone_byte = 0xC1;
 // must be a multiple of __rz_min_align
