@@ -148,3 +148,13 @@ build bench_abcmalloc_latency: cc_compile_bench benches/abcmalloc_latency_bench.
 build bench_abcmalloc_pathways: cc_compile_comparison_st benches/malloc_pathways_bench.cpp
 build bench_abcmalloc_pathways_mt: cc_compile_comparison benches/malloc_pathways_mt_bench.cpp
 build abcmalloc_readme_benchmarks: phony bbench_abc bbench_abc_hot bbench_abc_interleaved bench_abcmalloc_latency bench_abcmalloc_pathways bench_abcmalloc_pathways_mt
+
+rule install_standalone
+  command = python3 scripts/standalone.py
+  description = Building the standalone headers and libraries
+build standalone: install_standalone
+
+rule check_standalone
+  command = sh tests/abi/standalone.sh bin/standalone abcmalloc
+  description = Checking the installed C++ headers and C linkage
+build test_standalone: check_standalone standalone

@@ -34,6 +34,137 @@
 
 ------
 
+##### Using the allocator
+
+For a C++ project, include `<abcmalloc.hpp>` and call `abc::alloc` and `abc::dealloc`. For an existing C or C++ program that calls `malloc` and `free`, link `libabcmalloc`. Both come from the same headers.
+
+##### Installation
+
+###### 1. Get the source
+
+On Linux, install a C++23 compiler, GNU binutils, Python 3.12 or newer and Git. The examples use GCC. Install Ninja if you want to run the test targets.
+
+Clone via HTTPS
+
+```sh
+git clone --depth=1 https://github.com/rfgplk/abcmalloc.git
+cd abcmalloc
+```
+
+or SSH
+
+```sh
+git clone --depth=1 git@github.com:rfgplk/abcmalloc.git
+cd abcmalloc
+```
+
+###### 2. Build the standalone allocator
+
+```sh
+python3 scripts/standalone.py
+prefix="$PWD/bin/standalone"
+```
+
+`ninja standalone` runs the same command. The installer uses [micron 1.10.2](https://github.com/rfgplk/micron.cpp/tree/e9d603dae6c27f52ae223e9c85fdaf2657fd4b0f) from a sibling `../micron` repository when it contains that commit. Otherwise it fetches the commit over HTTPS. The headers check for **`MICRON_ABI == 9`** at compile time. No system installation of micron is needed.
+
+| File under `$prefix` | Use |
+| --- | --- |
+| `include/abcmalloc.hpp` | Header-only C++23 interface |
+| `lib/libabcmalloc.so` | Shared library for the C allocation functions |
+| `lib/libabcmalloc.a` | Archive for linking the same functions into an executable |
+| `LICENSE` and `LICENSE_1_0.txt` | Allocator and micron licenses |
+
+You can move the entire directory into your project. Keep `include/micron` and `include/external` together. The installer puts abcmalloc in micron's allocator directory so relative includes and the public header select the same implementation.
+
+To **install elsewhere**, use a dedicated directory. You can skip this step if the default location suits you.
+
+```sh
+prefix="$HOME/.local/opt/abcmalloc"
+python3 scripts/standalone.py --prefix "$prefix"
+```
+
+For an **offline build**, pass the root of an existing micron source tree. This uses the files in that checkout, including local edits.
+
+```sh
+python3 scripts/standalone.py --micron ../micron --prefix "$prefix"
+```
+
+> [!NOTE]
+> Add `--headers-only` to any of these commands to skip the library build. In that case you only need step 3.
+
+###### 3. Try the C++ interface
+
+Save this as `example.cpp`.
+
+```cpp
+#include <abcmalloc.hpp>
+
+int
+main()
+{
+  auto *p = abc::alloc(128);
+  if ( !p ) return 1;
+  p[127] = 42;
+  abc::dealloc(p);
+  return 0;
+}
+```
+
+To leave the host's `malloc` and `free` in place, define `ABCMALLOC_DISABLE`. The explicit `abc::` functions remain available.
+
+```sh
+g++ -std=c++23 -O2 -pthread -DABCMALLOC_DISABLE -I"$prefix/include" example.cpp -o example
+./example
+```
+
+Omit `-DABCMALLOC_DISABLE` to supply the weak C allocation symbols from the header as well. The header-only build needs no `-labcmalloc` flag. Use the same include tree and configuration for every translation unit that compiles allocator code.
+
+> [!WARNING]
+> Keep each allocation with its allocator. In explicit mode pair `abc::alloc` with `abc::dealloc` and the host's `malloc` with the host's `free`. Choose one provider for the process when replacing the C functions. abcmalloc and fibmalloc export the same names.
+
+###### 4. Link an existing program
+
+The [included example](tests/abi/standalone.c) calls the boot hook and exercises zeroed, resized and aligned allocations. Existing applications can keep using `<stdlib.h>` without including a C++ header. The compatibility hook `__boot_abcmalloc()` is a no-op here. Each thread initializes its arena on first use.
+
+```sh
+gcc -std=c11 -O2 -fno-builtin -c tests/abi/standalone.c -o caller.o
+gcc caller.o -L"$prefix/lib" -labcmalloc -Wl,-rpath,"$prefix/lib" -o shared
+./shared
+```
+
+Put the library after the objects that reference it. This example records the absolute library directory in the executable. If you move the installation, update the run path or set `LD_LIBRARY_PATH`.
+
+To link the archive, use the C++ driver for the final link.
+
+```sh
+g++ caller.o "$prefix/lib/libabcmalloc.a" -pthread -o linked
+./linked
+```
+
+You can also try the shared library with a dynamically linked Linux program that uses the standard allocation functions.
+
+```sh
+LD_PRELOAD="$prefix/lib/libabcmalloc.so" ./your_program
+```
+
+Check any additional allocator entry points your program uses before preloading. In particular, abcmalloc does not provide glibc's `malloc_usable_size`. Leave interposition to the sanitizer when running a heap sanitizer.
+
+###### 5. Check the installation
+
+Both examples exit with status `0` on success. To rebuild the default installation and test both C++ modes and both links with one C object, run
+
+```sh
+ninja test_standalone
+```
+
+Set `CXX`, `CXXFLAGS` and `AR` to select the compiler, target flags and archiver for the libraries. For a cross build, you can also install only the headers and compile the C++ example with your target compiler.
+
+###### Using an existing micron checkout
+
+If you already have compatible micron headers, you can build directly against the source. Include `<cmalloc.hpp>` from `src/` first and compile with `-Isrc -I../micron`. The generated standalone include tree is useful when other micron headers also include the allocator by relative path.
+
+------
+
 ##### Design
 
 abcmalloc routes every request to a size tier (thresholds from `config_amd64.hpp`):
@@ -153,7 +284,7 @@ Opt-in hardening (compile-time flags):
 
 ##### Doctor mode (forensic debugging)
 
-Compile any translation unit with **`-DABCMALLOC_DOCTOR_HELP`** to activate *doctor mode*; an opt-in, stateful forensic layer that is compiled out entirely (zero overhead) when the flag is absent. It records allocations, installs fault handlers, and turns latent heap bugs into precise, gdb-style diagnostics:
+Compile every translation unit that includes the allocator with **`-DABCMALLOC_DOCTOR_HELP`** to activate *doctor mode*; an opt-in, stateful forensic layer that is compiled out entirely (zero overhead) when the flag is absent. It records allocations, installs fault handlers, and turns latent heap bugs into precise, gdb-style diagnostics:
 
   - **crash-safe fault handling**: guarded faults (overflow into guard pages, wild/foreign pointers) are caught and reported instead of taking down the process.
   - **double-free / bad-free forensics**: offending frees are rejected and reported with their allocation context.
@@ -246,18 +377,11 @@ __default_oom_enable         = false;  // OOM pressure monitoring (costs perform
 
 See `config_amd64.hpp` for the complete, documented flag set (tier sheet caps, cache depths, OOM thresholds, fail policy, etc.).
 
-##### Building & integration
-
-Header-only. With the *micron* core headers reachable as `<micron/...>` (an installed *micron*, e.g. `/usr/include/micron`, or `-I` a checkout), add `-Isrc` and include the umbrella **`cmalloc.hpp`**, then use `abc::alloc` / `abc::dealloc`. `cmalloc.hpp` is the canonical entry point: it defines `MICRON_ABCMALLOC_DISABLE_STD` (so *micron* core uses this allocator rather than pulling its own copy) and installs the libc drop-ins (`malloc`/`free`/...) unless `ABCMALLOC_DISABLE` is set. The bundled tests/benches build with `ninja` (see `build.ninja`).
-
-  - **LD_PRELOAD** is not wired into the build; it can be added by compiling the allocator as a shared object that exports the libc allocation symbols.
-  - **Language bindings** (C / Rust / Zig) do not yet exist; but they will.
-
 ##### Limitations
 
   - first allocation on a thread pays a one-time arena-initialization cost
   - slightly underperforms on workloads dominated by tiny round-trip allocations
-  - more than `__max_arenas` (64) genuinely-concurrent allocator threads fall back to a shared arena; keep concurrent threads ≤ 64
+  - concurrent threads beyond the inline arena pool use overflow arenas
   - depends on the *micron* core library as its sole dependency
 
 ------
